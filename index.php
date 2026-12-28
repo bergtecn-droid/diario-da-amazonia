@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 function security_headers(): void {
-    $isHttps = str_starts_with($GLOBALS['config']['origin'] ?? 'https://', 'https://')
+    $isHttps = str_starts_with($GLOBALS['config']['origin'] ?? '', 'https://')
         || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: SAMEORIGIN');
