@@ -1,0 +1,5 @@
+private/config.php
+media/*
+!media/.gitkeep
+*.log
+.DS_Store
