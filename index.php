@@ -36,12 +36,66 @@ function fail(string $message, int $status = 400): never {
     result(['error' => $message], $status);
 }
 
-function page(string $file): never {
+function page(string $file, array $meta = [], bool $public = false): never {
     security_headers();
     header('Content-Type: text/html; charset=utf-8');
-    header('Cache-Control: private, no-store');
-    readfile(__DIR__ . '/private/' . $file);
+    header($public ? 'Cache-Control: public, max-age=300' : 'Cache-Control: private, no-store');
+    $origin = rtrim($GLOBALS['config']['origin'] ?? '', '/');
+    $defaults = [
+        'OG_TITLE' => 'Diário da Amazônia',
+        'OG_DESCRIPTION' => 'A Amazônia contada todos os dias.',
+        'OG_SITE_NAME' => 'Diário da Amazônia',
+        'OG_TYPE' => 'website',
+        'OG_URL' => $origin . '/',
+        'OG_IMAGE' => $origin . '/assets/capa-aerea.jpg',
+        'OG_IMAGE_ALT' => 'Diário da Amazônia',
+    ];
+    $replace = [];
+    foreach (array_merge($defaults, $meta) as $key => $value) {
+        $replace['{{' . $key . '}}'] = htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+    }
+    $html = file_get_contents(__DIR__ . '/private/' . $file);
+    echo str_replace(array_keys($replace), array_values($replace), $html);
     exit;
+}
+
+function share_meta(string $path): array {
+    $origin = rtrim($GLOBALS['config']['origin'], '/');
+    $row = query('SELECT content FROM documents WHERE id=?', ['portal'])->fetch();
+    $data = $row
+        ? json_decode($row['content'], true)
+        : json_decode(file_get_contents(__DIR__ . '/private/default.json'), true);
+    $settings = $data['settings'];
+    $meta = [
+        'OG_TITLE' => $settings['title'],
+        'OG_DESCRIPTION' => $settings['tagline'],
+        'OG_SITE_NAME' => $settings['title'],
+        'OG_TYPE' => 'website',
+        'OG_URL' => $origin . $path,
+        'OG_IMAGE' => $settings['hero'],
+        'OG_IMAGE_ALT' => $settings['title'],
+    ];
+    if (preg_match('#^/noticia/([a-zA-Z0-9-]+)$#', $path, $matches)) {
+        foreach ($data['articles'] as $article) {
+            if ($article['id'] === $matches[1]
+                && $article['published']
+                && strtotime($article['publishedAt']) <= time()) {
+                $meta['OG_TITLE'] = $article['title'];
+                $meta['OG_DESCRIPTION'] = $article['summary'] !== ''
+                    ? $article['summary']
+                    : $settings['tagline'];
+                $meta['OG_TYPE'] = 'article';
+                $meta['OG_URL'] = $origin . '/noticia/' . $article['id'];
+                $meta['OG_IMAGE'] = $article['image'];
+                $meta['OG_IMAGE_ALT'] = $article['title'];
+                break;
+            }
+        }
+    }
+    $image = $meta['OG_IMAGE'];
+    if (!url_ok($image, true)) $image = '/assets/capa-aerea.jpg';
+    $meta['OG_IMAGE'] = str_starts_with($image, '/') ? $origin . $image : $image;
+    return $meta;
 }
 
 function start_session(): void {
@@ -451,7 +505,7 @@ try {
     if (str_starts_with($path, '/api/')) fail('Rota não encontrada.', 404);
 
     if ($path === '/' || preg_match('#^/noticia/[a-zA-Z0-9-]+$#', $path)) {
-        page('app.html');
+        page('app.html', share_meta($path), true);
     }
 
     fail('Página não encontrada.', 404);
